@@ -175,7 +175,7 @@ fn main() {
         cx.on_action(|_: &ActualSize, cx| settings::AppSettings::step_font_size(cx, None));
 
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(size(px(1180.), px(720.)), cx)),
+            window_bounds: Some(WindowBounds::centered(None, size(px(1180.), px(720.)), cx)),
             window_min_size: Some(size(px(880.), px(520.))),
             ..TitleBar::window_options()
         };

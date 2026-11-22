@@ -160,7 +160,7 @@ fn new_secret() -> String {
     for i in 0..4u32 {
         sha.update(state.hash_one((i, SystemTime::now(), std::process::id())).to_le_bytes());
     }
-    format!("{:x}", sha.finalize())
+    sha.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {

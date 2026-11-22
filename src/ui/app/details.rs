@@ -51,7 +51,7 @@ impl SyphrApp {
         // The new window renders right away and reads the app, which is still being updated here.
         cx.defer(move |cx| {
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(size(px(640.), px(600.)), cx)),
+                window_bounds: Some(WindowBounds::centered(None, size(px(640.), px(600.)), cx)),
                 window_min_size: Some(size(px(480.), px(420.))),
                 ..TitleBar::window_options()
             };

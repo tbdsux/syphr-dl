@@ -265,7 +265,7 @@ pub fn open_settings_window(cx: &mut App) {
         return;
     }
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(size(px(760.), px(560.)), cx)),
+        window_bounds: Some(WindowBounds::centered(None, size(px(760.), px(560.)), cx)),
         window_min_size: Some(size(px(720.), px(520.))),
         ..TitleBar::window_options()
     };

@@ -358,7 +358,7 @@ pub(crate) async fn fetch(url: &str) -> Result<Vec<u8>, String> {
 
 /// Checked before anything is written, so a bad download never reaches the disk.
 pub(crate) fn verify(bytes: &[u8], expected: &str, name: &str) -> Result<(), String> {
-    let actual = format!("{:x}", Sha256::digest(bytes));
+    let actual = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
     if actual.eq_ignore_ascii_case(expected.trim()) { Ok(()) } else { Err(format!("{name} failed its checksum check")) }
 }
 
