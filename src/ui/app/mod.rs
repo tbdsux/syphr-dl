@@ -751,16 +751,20 @@ impl SyphrApp {
     /// Adds to the queue on screen, or Main; `later` adds it without starting.
     fn submit_add(&mut self, later: bool, window: &mut Window, cx: &mut Context<Self>) {
         match self.add.read(cx).request(self.next_id, cx) {
-            Ok(mut download) => {
-                download.position = self.next_position();
-                download.queue = if let Filter::Queue(queue) = self.filter { queue } else { MAIN };
-                if later {
-                    download.status = Status::Later;
+            Ok(downloads) => {
+                let queue = if let Filter::Queue(queue) = self.filter { queue } else { MAIN };
+                self.checked.clear();
+                for mut download in downloads {
+                    download.position = self.next_position();
+                    download.queue = queue;
+                    if later {
+                        download.status = Status::Later;
+                    }
+                    self.next_id += 1;
+                    self.checked.insert(download.id);
+                    self.anchor = Some(download.id);
+                    self.downloads.insert(0, download);
                 }
-                self.next_id += 1;
-                self.checked = BTreeSet::from([download.id]);
-                self.anchor = Some(download.id);
-                self.downloads.insert(0, download);
                 self.add.update(cx, |add, cx| add.reset(window, cx));
                 self.sync_table(cx);
             }

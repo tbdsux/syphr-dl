@@ -1,5 +1,5 @@
-//! Looks up a page with `yt-dlp -J` and turns its format list into a few choices a person can pick,
-//! then runs the chosen download.
+//! Looks up a page with `yt-dlp -J` and turns its format list into a few choices a person can pick, or a
+//! playlist into its videos, then runs the chosen download.
 
 use std::{
     collections::BTreeMap,
@@ -97,6 +97,37 @@ pub struct VideoInfo {
     pub options: Vec<FormatOption>,
 }
 
+/// What a link turned out to be.
+pub enum Page {
+    Video(VideoInfo),
+    Playlist(PlaylistInfo),
+}
+
+#[derive(Clone, Debug)]
+pub struct PlaylistInfo {
+    pub title: SharedString,
+    pub uploader: Option<SharedString>,
+    /// Each video's link and title, in playlist order.
+    pub entries: Vec<(String, SharedString)>,
+}
+
+/// Choices for a whole playlist as (label, `-f` selector), since its videos aren't looked up one by one.
+pub const PLAYLIST_FORMATS: [(&str, &str); 4] = [
+    ("Best quality", "bv*+ba/b"),
+    ("1080p", "bv*[height<=1080]+ba/b[height<=1080]"),
+    ("720p", "bv*[height<=720]+ba/b[height<=720]"),
+    ("Audio only", "ba[ext=m4a]/ba"),
+];
+
+/// A YouTube video opened from a playlist (`watch?v=…&list=…`), which `probe` can look up either way.
+pub fn in_playlist(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        let host = u.host_str().unwrap_or_default();
+        (host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com"))
+            && u.query_pairs().any(|(key, _)| key == "list")
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormatOption {
     pub label: SharedString,
@@ -109,11 +140,22 @@ pub struct FormatOption {
 
 #[derive(Deserialize)]
 struct RawInfo {
-    title: String,
+    #[serde(rename = "_type")]
+    kind: Option<String>,
+    title: Option<String>,
     uploader: Option<String>,
     duration: Option<f64>,
     #[serde(default)]
     formats: Vec<RawFormat>,
+    #[serde(default)]
+    entries: Vec<RawEntry>,
+}
+
+/// A playlist entry from `--flat-playlist`.
+#[derive(Deserialize)]
+struct RawEntry {
+    url: Option<String>,
+    title: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -141,20 +183,23 @@ impl RawFormat {
     }
 }
 
-/// Blocking: run it on a background executor.
-pub fn probe(bin: &str, url: &str) -> Result<VideoInfo, String> {
+/// Blocking: run it on a background executor. `playlist` looks up the playlist a video was opened from instead.
+pub fn probe(bin: &str, url: &str, playlist: bool) -> Result<Page, String> {
     let options = options();
     let mut cmd = Command::new(bin);
     cmd.args(&options.extra_args);
     if let Some(proxy) = proxy()? {
         cmd.arg("--proxy").arg(proxy);
     }
-    let output = cmd.args(["-J", "--no-playlist", "--no-warnings", url]).output().map_err(|err| match err.kind() {
-        ErrorKind::NotFound => {
-            format!("Couldn't find “{bin}”. Install the required tools to download from this site.")
-        }
-        _ => format!("Couldn't run {bin}: {err}"),
-    })?;
+    // Flat, so a playlist lists its videos without looking up each one.
+    let scope = if playlist { "--yes-playlist" } else { "--no-playlist" };
+    let output =
+        cmd.args(["-J", "--flat-playlist", scope, "--no-warnings", url]).output().map_err(|err| match err.kind() {
+            ErrorKind::NotFound => {
+                format!("Couldn't find “{bin}”. Install the required tools to download from this site.")
+            }
+            _ => format!("Couldn't run {bin}: {err}"),
+        })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
@@ -163,9 +208,25 @@ pub fn probe(bin: &str, url: &str) -> Result<VideoInfo, String> {
     parse(&String::from_utf8_lossy(&output.stdout), &options)
 }
 
-pub fn parse(json: &str, prefs: &Options) -> Result<VideoInfo, String> {
+pub fn parse(json: &str, prefs: &Options) -> Result<Page, String> {
     let raw: RawInfo =
         serde_json::from_str(json).map_err(|err| format!("yt-dlp returned data Syphr can't read: {err}"))?;
+    if raw.kind.as_deref() == Some("playlist") {
+        let entries: Vec<_> = raw
+            .entries
+            .into_iter()
+            .filter_map(|e| {
+                let url = e.url.filter(|url| crate::links::is_web_link(url))?;
+                let title = e.title.unwrap_or_else(|| url.clone()).into();
+                Some((url, title))
+            })
+            .collect();
+        if entries.is_empty() {
+            return Err("yt-dlp found no videos in this playlist.".into());
+        }
+        let title = raw.title.unwrap_or_else(|| "Playlist".into()).into();
+        return Ok(Page::Playlist(PlaylistInfo { title, uploader: raw.uploader.map(Into::into), entries }));
+    }
 
     let audio_only = || raw.formats.iter().filter(|f| f.has_audio() && !f.has_video());
     let best_audio = best_of(audio_only());
@@ -227,12 +288,12 @@ pub fn parse(json: &str, prefs: &Options) -> Result<VideoInfo, String> {
         return Err("yt-dlp found no downloadable formats for this link.".into());
     }
 
-    Ok(VideoInfo {
-        title: raw.title.into(),
+    Ok(Page::Video(VideoInfo {
+        title: raw.title.unwrap_or_default().into(),
         uploader: raw.uploader.map(Into::into),
         duration_secs: raw.duration.map(|d| d as u64),
         options,
-    })
+    }))
 }
 
 fn best_of<'a>(audio: impl Iterator<Item = &'a RawFormat>) -> Option<&'a RawFormat> {
@@ -401,9 +462,16 @@ mod tests {
         ]
     }"#;
 
+    fn video(json: &str, prefs: &Options) -> VideoInfo {
+        match parse(json, prefs).unwrap() {
+            Page::Video(info) => info,
+            Page::Playlist(_) => panic!("read as a playlist"),
+        }
+    }
+
     #[test]
     fn builds_choices_from_formats() {
-        let info = parse(SAMPLE, &Options::default()).unwrap();
+        let info = video(SAMPLE, &Options::default());
         assert_eq!(info.title, "Rust in 100 Seconds");
         assert_eq!(info.duration_secs, Some(151));
         let labels: Vec<_> = info.options.iter().map(|o| o.label.to_string()).collect();
@@ -423,12 +491,40 @@ mod tests {
     #[test]
     fn follows_codec_and_container() {
         let options = Options { codec: "vp9".into(), container: "mkv".into(), ..Default::default() };
-        let info = parse(SAMPLE, &options).unwrap();
+        let info = video(SAMPLE, &options);
         // VP9 wins at 1080p over the 60 fps H.264 stream, and pairs with the webm audio.
         assert_eq!(info.options[1].label, "1080p");
         assert_eq!(info.options[1].selector, "248+251/b[height=1080]");
         assert!(info.options[1].detail.starts_with("MKV"));
         assert!(info.options.last().unwrap().detail.starts_with("M4A"));
+    }
+
+    #[test]
+    fn lists_playlist_videos() {
+        // `--flat-playlist` output, trimmed; entries without a link are skipped.
+        let json = r#"{
+            "_type": "playlist", "title": "Popular Music Videos", "uploader": "Music",
+            "entries": [
+                {"_type": "url", "url": "https://www.youtube.com/watch?v=a", "title": "First"},
+                {"_type": "url", "url": "b", "title": "No link"},
+                {"_type": "url", "url": "https://www.youtube.com/watch?v=c"}
+            ]
+        }"#;
+        let Page::Playlist(list) = parse(json, &Options::default()).unwrap() else { panic!("read as a video") };
+        assert_eq!((list.title.as_ref(), list.uploader.as_deref()), ("Popular Music Videos", Some("Music")));
+        let urls: Vec<_> = list.entries.iter().map(|(url, title)| (url.as_str(), title.as_ref())).collect();
+        assert_eq!(
+            urls,
+            [
+                ("https://www.youtube.com/watch?v=a", "First"),
+                ("https://www.youtube.com/watch?v=c", "https://www.youtube.com/watch?v=c")
+            ]
+        );
+        assert!(parse(r#"{"_type": "playlist", "title": "x", "entries": []}"#, &Options::default()).is_err());
+        assert!(in_playlist("https://www.youtube.com/watch?v=a&list=RDa"));
+        assert!(in_playlist("https://youtu.be/a?list=PL1"));
+        assert!(!in_playlist("https://www.youtube.com/watch?v=a"));
+        assert!(!in_playlist("https://vimeo.com/a?list=1"));
     }
 
     #[test]

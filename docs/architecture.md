@@ -39,10 +39,10 @@ Closing the main window quits Syphr unless a download is running or queued, or w
 
 1. The link field (⌘N, Ctrl+N on Windows and Linux) opens in the title bar. With *auto paste* on, a copied link is filled in.
 2. After typing settles for 400 ms, the panel opens and the link is looked up. A pasted link opens the panel at once, but the lookup still waits:
-   - **Media sites** (`ytdlp::handles`: YouTube, Vimeo, Twitch, SoundCloud, Dailymotion, X) run `yt-dlp -J`. The format list becomes a few choices: *Best quality*, one per resolution, and *Audio only*.
+   - **Media sites** (`ytdlp::handles`: YouTube, Vimeo, Twitch, SoundCloud, Dailymotion, X) run `yt-dlp -J --flat-playlist`. The format list becomes a few choices: *Best quality*, one per resolution, and *Audio only*. A playlist (or channel) lists its videos instead, with *Best quality*, *1080p*, *720p* and *Audio only* for all of them. A YouTube video opened from a playlist (`watch?v=…&list=…`) offers *Download the whole playlist instead*, which looks the same link up as its playlist, and back.
    - **Everything else** gets a one-byte ranged GET (`engine::inspect`) that reports the file name, size, and whether the server supports byte ranges.
-3. The panel shows the result. You can rename the file, pick a quality, and change the save folder.
-4. *Start download* adds a `Download` with status `Queued` to the top of the list; *Download later* adds it as `Later`, so it waits for its queue to start. Either way it joins the queue shown in the sidebar, or Main, last in that queue's order.
+3. The panel shows the result. You can rename the file, pick a quality, and change the save folder. A playlist's videos are named after their titles.
+4. *Start download* adds a `Download` (one per video for a playlist) with status `Queued` to the top of the list; *Download later* adds it as `Later`, so it waits for its queue to start. Either way it joins the queue shown in the sidebar, or Main, last in that queue's order.
 
 `ftp://` links are accepted too and go through the direct engine.
 

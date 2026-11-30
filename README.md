@@ -10,7 +10,7 @@ Built in Rust with [GPUI Kit](https://gpui-kit.com).
 
 - **Fast direct downloads.** Files are split into byte ranges and fetched over up to 8 connections at once, like IDM.
 - **Pause and resume.** A paused download keeps its finished parts and continues where it stopped.
-- **Video and audio.** YouTube, Vimeo, Twitch, SoundCloud, Dailymotion and X links show a list of qualities (1080p60, 720p, audio only, …) with estimated sizes.
+- **Video and audio.** YouTube, Vimeo, Twitch, SoundCloud, Dailymotion and X links show a list of qualities (1080p60, 720p, audio only, …) with estimated sizes. Paste a playlist to add each of its videos at once.
 - **Queue.** Downloads beyond the concurrent limit wait their turn, oldest first.
 - **Many ways to add links.** Copy a file or video link anywhere and Syphr offers to download it; drop or import a list of links; batch-download a pattern like `img[001-120].jpg`; grab every file linked from a page; or run `syphr-dl <link>` from a terminal.
 - **Browser extension.** Downloads you start in Chrome, Edge, Brave, Firefox and others go to Syphr, with a download button over videos and a list of the files on a page. See [docs/browser-extension.md](docs/browser-extension.md).

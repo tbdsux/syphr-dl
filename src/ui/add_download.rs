@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::download::{Download, Kind, Source, Status, format_bytes, format_duration};
-use crate::engine::ytdlp::{self, VideoInfo};
+use crate::engine::ytdlp::{self, Page, PlaylistInfo, VideoInfo};
 use crate::engine::{self, LinkInfo};
 use crate::links::is_web_link;
 use crate::ui::settings::AppSettings;
@@ -24,6 +24,7 @@ enum Lookup {
     NotNeeded,
     Loading,
     Ready(VideoInfo),
+    Playlist(PlaylistInfo),
     File(LinkInfo),
     Failed(SharedString),
 }
@@ -48,6 +49,8 @@ pub struct AddDownload {
     open_pending: bool,
     lookup: Lookup,
     choice: usize,
+    /// The link whose whole playlist was asked for, rather than just its video.
+    whole_playlist: Option<String>,
     _lookup_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -73,6 +76,7 @@ impl AddDownload {
             open_pending: false,
             lookup: Lookup::NotNeeded,
             choice: 0,
+            whole_playlist: None,
             _lookup_task: None,
             _subscriptions: vec![subscription],
         }
@@ -165,6 +169,7 @@ impl AddDownload {
         if url.is_empty() {
             return;
         }
+        let playlist = self.whole_playlist.as_deref() == Some(url.as_str());
         self._lookup_task = Some(cx.spawn(async move |this, cx| {
             // Let typing or a paste settle before opening the panel or starting a process or request.
             cx.background_executor().timer(Duration::from_millis(400)).await;
@@ -179,8 +184,11 @@ impl AddDownload {
                 return;
             }
             let result = if ytdlp::handles(&url) {
-                let probe = async move { ytdlp::probe(&crate::tools::resolve(&ytdlp_path), &url) };
-                cx.background_spawn(probe).await.map(Lookup::Ready)
+                let probe = async move { ytdlp::probe(&crate::tools::resolve(&ytdlp_path), &url, playlist) };
+                cx.background_spawn(probe).await.map(|page| match page {
+                    Page::Video(info) => Lookup::Ready(info),
+                    Page::Playlist(list) => Lookup::Playlist(list),
+                })
             } else {
                 // reqwest needs the tokio runtime; the handle is awaited from here.
                 match engine::RUNTIME.spawn(async move { engine::inspect(&url, &Default::default()).await }).await {
@@ -197,8 +205,14 @@ impl AddDownload {
         }));
     }
 
-    /// The download to add, or an explanation of what's missing.
-    pub fn request(&self, id: u64, cx: &App) -> Result<Download, &'static str> {
+    /// Looks the link up again as its whole playlist, or as just its video.
+    fn set_whole_playlist(&mut self, whole: bool, cx: &mut Context<Self>) {
+        self.whole_playlist = whole.then(|| self.url_text(cx));
+        self.url_changed(cx);
+    }
+
+    /// The downloads to add, numbered from `id` (several for a playlist), or an explanation of what's missing.
+    pub fn request(&self, id: u64, cx: &App) -> Result<Vec<Download>, &'static str> {
         let url = self.url_text(cx);
         if !is_web_link(&url) {
             return Err("Enter a link that starts with http://, https:// or ftp://");
@@ -232,15 +246,15 @@ impl AddDownload {
             Lookup::NotNeeded => Err("Enter a link that starts with http://, https:// or ftp://"),
             Lookup::Loading => Err("Wait for the link to be checked."),
             Lookup::Failed(_) => Err("This link couldn't be checked. Fix the link and try again."),
-            Lookup::File(info) => Ok(Download {
+            Lookup::File(info) => Ok(vec![Download {
                 name: file_name.unwrap_or_else(|| info.name.clone()).into(),
                 kind: kind_for(&info.name),
                 total_bytes: info.total,
                 ..base
-            }),
+            }]),
             Lookup::Ready(info) => {
                 let option = &info.options[self.choice.min(info.options.len() - 1)];
-                Ok(Download {
+                Ok(vec![Download {
                     name: file_name.map(Into::into).unwrap_or_else(|| info.title.clone()),
                     kind: if option.audio_only { Kind::Music } else { Kind::Video },
                     source: Source::YtDlp,
@@ -248,7 +262,28 @@ impl AddDownload {
                     format: Some(option.label.clone()),
                     selector: Some(option.selector.clone()),
                     ..base
-                })
+                }])
+            }
+            // Each video is its own download, named after its title.
+            Lookup::Playlist(list) => {
+                let (label, selector) = ytdlp::PLAYLIST_FORMATS[self.choice.min(ytdlp::PLAYLIST_FORMATS.len() - 1)];
+                let kind = if selector.starts_with("ba") { Kind::Music } else { Kind::Video };
+                Ok(list
+                    .entries
+                    .iter()
+                    .zip(id..)
+                    .map(|((url, title), id)| Download {
+                        id,
+                        name: title.clone(),
+                        url: url.clone().into(),
+                        kind,
+                        source: Source::YtDlp,
+                        format: Some(label.into()),
+                        selector: Some(selector.into()),
+                        file_name: None,
+                        ..base.clone()
+                    })
+                    .collect())
             }
         }
     }
@@ -294,33 +329,41 @@ impl AddDownload {
                 )
                 .into_any_element(),
             Lookup::Ready(info) => {
-                let meta = [info.uploader.as_ref().map(|u| u.to_string()), info.duration_secs.map(format_duration)]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                v_flex()
-                    .gap_3()
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .child(div().font_weight(FontWeight::MEDIUM).line_clamp(2).child(info.title.clone()))
-                            .when(!meta.is_empty(), |this| this.child(div().text_xs().text_color(muted).child(meta))),
-                    )
-                    .child(
-                        RadioGroup::vertical("format")
-                            .selected_index(Some(self.choice))
-                            // By index: "Best quality" repeats the top option's selector, so selectors aren't unique ids.
-                            .children(
-                                info.options.iter().enumerate().map(|(ix, o)| {
-                                    Radio::new(("format", ix)).label(format!("{} — {}", o.label, o.detail))
-                                }),
-                            )
-                            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                                this.choice = *ix;
-                                cx.notify();
-                            })),
-                    )
+                let meta = [info.uploader.as_ref().map(|u| u.to_string()), info.duration_secs.map(format_duration)];
+                let labels = info.options.iter().map(|o| format!("{} — {}", o.label, o.detail));
+                self.render_choices(info.title.clone(), meta, labels, cx)
+                    .when(ytdlp::in_playlist(&self.url_text(cx)), |this| {
+                        this.child(
+                            h_flex().child(
+                                Button::new("whole-playlist")
+                                    .small()
+                                    .link()
+                                    .label("Download the whole playlist instead")
+                                    .on_click(cx.listener(|this, _, _, cx| this.set_whole_playlist(true, cx))),
+                            ),
+                        )
+                    })
+                    .into_any_element()
+            }
+            Lookup::Playlist(list) => {
+                let count = match list.entries.len() {
+                    1 => "1 video".to_string(),
+                    n => format!("{n} videos"),
+                };
+                let meta = [Some(count), list.uploader.as_ref().map(|u| u.to_string())];
+                let labels = ytdlp::PLAYLIST_FORMATS.iter().map(|(label, _)| label.to_string());
+                self.render_choices(list.title.clone(), meta, labels, cx)
+                    .when(self.whole_playlist.as_deref() == Some(self.url_text(cx).as_str()), |this| {
+                        this.child(
+                            h_flex().child(
+                                Button::new("only-video")
+                                    .small()
+                                    .link()
+                                    .label("Download only this video")
+                                    .on_click(cx.listener(|this, _, _, cx| this.set_whole_playlist(false, cx))),
+                            ),
+                        )
+                    })
                     .into_any_element()
             }
             Lookup::File(info) => {
@@ -343,6 +386,37 @@ impl AddDownload {
                     .into_any_element()
             }
         })
+    }
+
+    /// The title, a line of details, and the format choices.
+    fn render_choices(
+        &self,
+        title: SharedString,
+        meta: [Option<String>; 2],
+        labels: impl Iterator<Item = String>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let meta = meta.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        v_flex()
+            .gap_3()
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(div().font_weight(FontWeight::MEDIUM).line_clamp(2).child(title))
+                    .when(!meta.is_empty(), |this| {
+                        this.child(div().text_xs().text_color(cx.theme().muted_foreground).child(meta))
+                    }),
+            )
+            .child(
+                RadioGroup::vertical("format")
+                    .selected_index(Some(self.choice))
+                    // By index: "Best quality" repeats the top option's selector, so selectors aren't unique ids.
+                    .children(labels.enumerate().map(|(ix, label)| Radio::new(("format", ix)).label(label)))
+                    .on_change(cx.listener(|this, ix: &usize, _, cx| {
+                        this.choice = *ix;
+                        cx.notify();
+                    })),
+            )
     }
 }
 
@@ -406,7 +480,9 @@ impl Render for AddDownload {
         }
         let url = self.url_text(cx);
         // Name, folder and Start appear only once the link checked out.
-        let ready = matches!(self.lookup, Lookup::Ready(_) | Lookup::File(_));
+        let ready = matches!(self.lookup, Lookup::Ready(_) | Lookup::Playlist(_) | Lookup::File(_));
+        // A playlist's videos are named after their titles.
+        let playlist = matches!(self.lookup, Lookup::Playlist(_));
         let label = if matches!(self.lookup, Lookup::File(_)) { "File" } else { "Format" };
         let hint = (!is_web_link(&url)).then_some("Links start with http://, https:// or ftp://");
         let lookup = self.render_lookup(cx);
@@ -417,21 +493,22 @@ impl Render for AddDownload {
                 this.child(div().text_xs().text_color(cx.theme().muted_foreground).child(hint))
             })
             .child(
-                Form::new().when_some(lookup, |this, lookup| this.child(Field::new().label(label).child(lookup))).when(
-                    ready,
-                    |this| {
+                Form::new()
+                    .when_some(lookup, |this, lookup| this.child(Field::new().label(label).child(lookup)))
+                    .when(ready && !playlist, |this| {
                         this.child(
                             Field::new()
                                 .label("File name")
                                 .child(Input::new(&self.name).small().prefix(IconName::File)),
                         )
-                        .child(
+                    })
+                    .when(ready, |this| {
+                        this.child(
                             Field::new()
                                 .label("Save to")
                                 .child(Input::new(&self.folder).small().prefix(IconName::Folder)),
                         )
-                    },
-                ),
+                    }),
             )
             .child(
                 h_flex()

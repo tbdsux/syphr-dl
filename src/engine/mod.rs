@@ -937,7 +937,10 @@ mod live {
     #[test]
     #[ignore = "network"]
     fn saved_file_matches_chosen_format() {
-        let info = ytdlp::probe("yt-dlp", "https://www.youtube.com/watch?v=jNQXAC9IVRw").unwrap();
+        let Ok(ytdlp::Page::Video(info)) = ytdlp::probe("yt-dlp", "https://www.youtube.com/watch?v=jNQXAC9IVRw", false)
+        else {
+            panic!("not a video")
+        };
         let option = &info.options[1];
         let (path, _) = run("https://www.youtube.com/watch?v=jNQXAC9IVRw", Some(&option.selector));
         let ext = path.extension().unwrap().to_string_lossy().to_uppercase();

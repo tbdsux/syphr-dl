@@ -123,7 +123,7 @@ Links that expire can be replaced: *Refresh address…* in a paused or failed di
 
 ### Choosing formats
 
-`probe(bin, url)` runs `yt-dlp -J --no-playlist` and `parse` reduces the format list to a few choices:
+`probe(bin, url, playlist)` runs `yt-dlp -J --flat-playlist --no-playlist` (`--yes-playlist` when `playlist` is set) and `parse` reduces the format list to a few choices:
 
 - **One per resolution**, highest first: the best video stream at that height (the preferred codec from Settings, then higher fps, then bigger size).
 - Video without audio is paired with the best audio in a compatible container (mp4+m4a, webm+webm), otherwise the best audio overall, merged into mkv.
@@ -132,6 +132,14 @@ Links that expire can be replaced: *Refresh address…* in a paused or failed di
 - Each choice shows its container and estimated size (`MP4 · ~48.2 MB`).
 
 `ytdlp::Options` holds Settings → *YouTube & sites → Formats*: preferred codec, video file type and extra arguments. `set_options` stores them at launch and on every change, the way `set_proxy` does, so they apply to lookups and downloads started afterwards.
+
+### Playlists
+
+When yt-dlp answers with `_type: playlist` (a playlist or channel link), `parse` returns `Page::Playlist`: its title, uploader and each entry's link and title, skipping entries without a web link. `--flat-playlist` lists them without looking up every video, so a long playlist takes seconds, not minutes. There are no per-video formats, so the panel offers the fixed `PLAYLIST_FORMATS` (`bv*+ba/b`, `bv*[height<=1080]+ba/b[height<=1080]`, the same for 720p, and `ba[ext=m4a]/ba`), and each entry becomes its own download with that selector.
+
+`--no-playlist` makes a video opened from a playlist (`watch?v=…&list=…`) look up as the video. `ytdlp::in_playlist` spots those YouTube links, and the panel's *Download the whole playlist instead* looks the same link up again with `--yes-playlist`. The link is kept as it is because YouTube Mixes (`list=RD…`) only work that way, not as `playlist?list=…`.
+
+A channel's main page lists its tabs (*Videos*, *Shorts*, …) without links, so it fails with "found no videos"; the tab's own link, such as `/@name/videos`, works.
 
 ### Running
 
