@@ -20,6 +20,7 @@ Syphr is one GPUI window (`SyphrApp`) that owns the download list, plus a settin
 | `src/ui/batch.rs` | The batch dialog: a checklist of links from a list, a wildcard pattern or a web page |
 | `src/links.rs` | Link lists, wildcard patterns, the clipboard watcher's check, and the page grabber |
 | `src/instance.rs` | Command-line arguments, `syphr://` links, and handing a second launch's links to the running app |
+| `src/browser.rs` | The browser extension's native messaging host, and registering it with browsers. See [browser-extension.md](browser-extension.md) |
 | `src/ui/downloads_table.rs` | The downloads table (columns, sorting, row rendering) |
 | `src/ui/settings.rs` | `AppSettings`, the settings window, themes and appearance |
 | `src/store.rs` | `Store`: the download list and per-download log in SQLite |
@@ -69,6 +70,8 @@ Links are `http(s)` links or `syphr://add?url=LINK`. `--dir` saves to another fo
 Only one Syphr runs at a time. At startup the app listens on a loopback TCP port and writes the port and a random secret to `instance` in Syphr's folder, readable only by the user. A later launch that finds a running app sends it the request with the secret, and exits; with no links it just brings the window forward. A stale file (after a crash) fails to connect, and that launch starts normally. The updater restarts with `--new-instance`, which skips this so the new version doesn't hand itself to the old one.
 
 On macOS the app registers the `syphr` URL scheme (`CFBundleURLTypes` in the release's `Info.plist`), so opening `syphr://add?url=…` anywhere brings Syphr forward with the panel filled. Only the link is taken from such a URL: any web page can open one, so it never adds silently and never picks the folder. Windows and Linux don't register the scheme yet.
+
+The browser extension comes in the same way, through the binary started as a native messaging host. See [browser-extension.md](browser-extension.md).
 
 ## The downloads table
 

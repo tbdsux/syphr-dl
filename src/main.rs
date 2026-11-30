@@ -8,6 +8,7 @@ macro_rules! secondary {
     };
 }
 
+mod browser;
 mod download;
 mod engine;
 mod instance;
@@ -106,7 +107,11 @@ fn main() {
         }
         return;
     }
-    let launch = match instance::parse_args(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned())) {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if browser::is_host_launch(&args) {
+        return browser::run_host();
+    }
+    let launch = match instance::parse_args(args) {
         Ok(launch) => launch,
         Err(message) => {
             eprintln!("{message}");
@@ -197,6 +202,7 @@ fn main() {
                 .ok();
         });
         instance::listen(requests);
+        browser::register();
         let request_view = view.clone();
         cx.spawn(async move |cx| {
             while let Ok(request) = incoming.recv().await {
