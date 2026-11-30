@@ -137,7 +137,7 @@ Links that expire can be replaced: *Refresh address…* in a paused or failed di
 
 `run_ytdlp`:
 
-1. If the selector merges two streams (`+`), checks that ffmpeg runs, and fails with a pointer to *Install required tools* if not.
+1. Creates the destination folder. If the selector merges two streams (`+`), checks that ffmpeg runs, and fails with a pointer to *Install required tools* if not.
 2. Runs yt-dlp with:
    - `-f <selector> -N <fragments> --no-playlist`
    - `-r <limit>` when a speed limit is set

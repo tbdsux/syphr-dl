@@ -256,6 +256,8 @@ fn describe(ext: &str, size: Option<u64>) -> SharedString {
 }
 
 pub(super) async fn run_ytdlp(request: &Request, selector: &str, shared: &Shared) -> Result<PathBuf, String> {
+    // Up front, like direct downloads, so a typed folder doesn't fail the move after the whole download.
+    fs::create_dir_all(&request.folder).map_err(|e| format!("Can't use {}: {e}", request.folder.display()))?;
     // Every choice except audio-only joins two streams, which yt-dlp can't do without ffmpeg.
     if selector.contains('+') {
         let ffmpeg = tokio::process::Command::new(&request.ffmpeg_bin)
