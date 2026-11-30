@@ -33,6 +33,8 @@ pub struct Options {
     pub codec: String,
     /// `mp4` or `mkv` for every video download, or anything else for yt-dlp's choice.
     pub container: String,
+    /// `mp3`, `m4a`, `opus`, `flac` or `wav` to convert audio-only downloads to, or anything else to keep the site's.
+    pub audio: String,
     /// Passed before Syphr's own arguments, so those win where they clash.
     pub extra_args: Vec<String>,
 }
@@ -50,6 +52,10 @@ fn options() -> Options {
 impl Options {
     fn container(&self) -> Option<&str> {
         matches!(self.container.as_str(), "mp4" | "mkv").then_some(self.container.as_str())
+    }
+
+    fn audio(&self) -> Option<&str> {
+        matches!(self.audio.as_str(), "mp3" | "m4a" | "opus" | "flac" | "wav").then_some(self.audio.as_str())
     }
 
     fn prefers(&self, vcodec: Option<&str>) -> bool {
@@ -278,7 +284,7 @@ pub fn parse(json: &str, prefs: &Options) -> Result<Page, String> {
         let kbps = audio.abr.map(|abr| format!(" · {abr:.0} kbps")).unwrap_or_default();
         options.push(FormatOption {
             label: "Audio only".into(),
-            detail: format!("{}{kbps}", describe(&audio.ext, audio.size())).into(),
+            detail: format!("{}{kbps}", describe(prefs.audio().unwrap_or(&audio.ext), audio.size())).into(),
             selector: format!("ba[ext={}]/ba", audio.ext),
             size_bytes: audio.size(),
             audio_only: true,
@@ -319,8 +325,12 @@ fn describe(ext: &str, size: Option<u64>) -> SharedString {
 pub(super) async fn run_ytdlp(request: &Request, selector: &str, shared: &Shared) -> Result<PathBuf, String> {
     // Up front, like direct downloads, so a typed folder doesn't fail the move after the whole download.
     fs::create_dir_all(&request.folder).map_err(|e| format!("Can't use {}: {e}", request.folder.display()))?;
-    // Every choice except audio-only joins two streams, which yt-dlp can't do without ffmpeg.
-    if selector.contains('+') {
+    let options = options();
+    // Audio-only selectors start with `ba`; remuxing would turn them into video containers.
+    let audio_only = selector.starts_with("ba");
+    let convert = options.audio().filter(|_| audio_only);
+    // Every choice except audio-only joins two streams, which yt-dlp can't do without ffmpeg; converting needs it too.
+    if selector.contains('+') || convert.is_some() {
         let ffmpeg = tokio::process::Command::new(&request.ffmpeg_bin)
             .arg("-version")
             .stdout(Stdio::null())
@@ -328,8 +338,9 @@ pub(super) async fn run_ytdlp(request: &Request, selector: &str, shared: &Shared
             .status()
             .await;
         if !ffmpeg.is_ok_and(|s| s.success()) {
+            let task = if convert.is_some() { "convert audio" } else { "join video and audio" };
             return Err(format!(
-                "ffmpeg is required to join video and audio. Use Install required tools in Settings. Tried “{}”.",
+                "ffmpeg is required to {task}. Use Install required tools in Settings. Tried “{}”.",
                 request.ffmpeg_bin
             ));
         }
@@ -341,7 +352,6 @@ pub(super) async fn run_ytdlp(request: &Request, selector: &str, shared: &Shared
         Some(name) => format!("{}.%(ext)s", name.replace('%', "%%")),
         None => "%(title)s.%(ext)s".into(),
     };
-    let options = options();
     let mut cmd = tokio::process::Command::new(&request.ytdlp_bin);
     cmd.args(&options.extra_args)
         .args([
@@ -366,9 +376,12 @@ pub(super) async fn run_ytdlp(request: &Request, selector: &str, shared: &Shared
     if request.ffmpeg_bin.contains(std::path::is_separator) {
         cmd.arg("--ffmpeg-location").arg(&request.ffmpeg_bin);
     }
-    // Audio-only selectors start with `ba`; remuxing would turn them into video containers.
-    if let Some(container) = options.container().filter(|_| !selector.starts_with("ba")) {
+    if let Some(container) = options.container().filter(|_| !audio_only) {
         cmd.args(["--merge-output-format", container, "--remux-video", container]);
+    }
+    if let Some(format) = convert {
+        // Best VBR quality; yt-dlp's default (5) is about 130 kbps for MP3.
+        cmd.args(["-x", "--audio-format", format, "--audio-quality", "0"]);
     }
     if request.limit_bps > 0 {
         cmd.arg("-r").arg(request.limit_bps.to_string());
@@ -497,6 +510,9 @@ mod tests {
         assert_eq!(info.options[1].selector, "248+251/b[height=1080]");
         assert!(info.options[1].detail.starts_with("MKV"));
         assert!(info.options.last().unwrap().detail.starts_with("M4A"));
+        // Converted audio shows the type it's saved as.
+        let info = video(SAMPLE, &Options { audio: "mp3".into(), ..Default::default() });
+        assert!(info.options.last().unwrap().detail.starts_with("MP3"));
     }
 
     #[test]

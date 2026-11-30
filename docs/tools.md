@@ -1,6 +1,6 @@
 # Tools: yt-dlp and ffmpeg
 
-Media downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp), and every quality except *Audio only* also needs [ffmpeg](https://ffmpeg.org) to merge video and audio. Direct downloads need neither.
+Media downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp), and every quality except *Audio only* also needs [ffmpeg](https://ffmpeg.org) to merge video and audio. Converting audio (Settings → *Audio file type*) needs ffmpeg too. Direct downloads need neither.
 
 ## Finding them
 

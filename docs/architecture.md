@@ -171,6 +171,7 @@ Stored as JSON at `settings.json` in Syphr's folder: `~/Library/Application Supp
 | yt-dlp / ffmpeg path | `yt-dlp` / `ffmpeg` | Bare names are searched; see [tools.md](tools.md) |
 | Preferred video codec | No preference | H.264, VP9 or AV1 is picked first at each resolution |
 | Video file type | Automatic | MP4 or MKV repackages video downloads with ffmpeg |
+| Audio file type | Automatic | MP3, M4A, Opus, FLAC or WAV converts *Audio only* downloads with ffmpeg |
 | Extra yt-dlp options | | Split like a shell line, added before Syphr's own arguments |
 | Notify on complete | on | |
 | Auto paste | on | ⌘N fills the field with a copied link, or opens the batch dialog for several |

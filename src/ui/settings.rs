@@ -54,6 +54,8 @@ pub struct AppSettings {
     /// Video codec picked first at each resolution; see `ytdlp::Options`.
     pub ytdlp_codec: String,
     pub ytdlp_container: String,
+    /// What audio-only downloads are converted to; see `ytdlp::Options`.
+    pub ytdlp_audio: String,
     /// Extra yt-dlp arguments as typed, split like a shell line.
     pub ytdlp_args: String,
     pub notify_on_complete: bool,
@@ -104,6 +106,7 @@ impl Default for AppSettings {
             ffmpeg_path: "ffmpeg".into(),
             ytdlp_codec: "any".into(),
             ytdlp_container: "auto".into(),
+            ytdlp_audio: "auto".into(),
             ytdlp_args: String::new(),
             notify_on_complete: true,
             auto_paste: true,
@@ -187,6 +190,7 @@ impl AppSettings {
         crate::engine::ytdlp::Options {
             codec: self.ytdlp_codec.clone(),
             container: self.ytdlp_container.clone(),
+            audio: self.ytdlp_audio.clone(),
             extra_args: crate::engine::ytdlp::split_args(&self.ytdlp_args),
         }
     }
@@ -796,7 +800,10 @@ impl Render for SettingsView {
                     ),
                 )
                 .layout(Axis::Vertical)
-                .description("Required to join video and audio. Only “Audio only” downloads work without it."),
+                .description(
+                    "Required to join video and audio, and to convert audio. Only “Audio only” downloads in the \
+                     site's own format work without it.",
+                ),
                 SettingItem::new(
                     "Check installation",
                     SettingField::render(|_, _, cx| {
@@ -851,6 +858,26 @@ impl Render for SettingsView {
                     .description(
                         "Automatic keeps the site's format, such as WebM. Others repackage the file with ffmpeg without \
                          re-encoding. Some players can't open VP9 or AV1 inside MP4.",
+                    ),
+                    SettingItem::new(
+                        "Audio file type",
+                        SettingField::dropdown(
+                            vec![
+                                ("auto".into(), "Automatic".into()),
+                                ("mp3".into(), "MP3".into()),
+                                ("m4a".into(), "M4A".into()),
+                                ("opus".into(), "Opus".into()),
+                                ("flac".into(), "FLAC".into()),
+                                ("wav".into(), "WAV".into()),
+                            ],
+                            |cx: &App| AppSettings::get(cx).ytdlp_audio.clone().into(),
+                            |value: SharedString, cx: &mut App| update_ytdlp(cx, |s| s.ytdlp_audio = value.to_string()),
+                        )
+                        .default_value(defaults.ytdlp_audio.clone()),
+                    )
+                    .description(
+                        "For “Audio only” downloads. Automatic keeps the site's format, such as M4A or Opus. Others \
+                         convert each file with ffmpeg once it's downloaded.",
                     ),
                     SettingItem::new(
                         "Extra yt-dlp options",

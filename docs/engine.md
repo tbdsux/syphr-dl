@@ -129,9 +129,9 @@ Links that expire can be replaced: *Refresh address…* in a paused or failed di
 - Video without audio is paired with the best audio in a compatible container (mp4+m4a, webm+webm), otherwise the best audio overall, merged into mkv.
 - Selectors use exact format ids (`137+140/b[height=1080]`), so the file matches the label; the `/b[height=…]` fallback covers formats that vanish between lookup and download.
 - **Best quality** copies the top resolution. **Audio only** is the highest-bitrate audio stream.
-- Each choice shows its container and estimated size (`MP4 · ~48.2 MB`).
+- Each choice shows its container and estimated size (`MP4 · ~48.2 MB`). *Audio only* shows the audio file type it will be converted to, if one is set.
 
-`ytdlp::Options` holds Settings → *YouTube & sites → Formats*: preferred codec, video file type and extra arguments. `set_options` stores them at launch and on every change, the way `set_proxy` does, so they apply to lookups and downloads started afterwards.
+`ytdlp::Options` holds Settings → *YouTube & sites → Formats*: preferred codec, video and audio file types, and extra arguments. `set_options` stores them at launch and on every change, the way `set_proxy` does, so they apply to lookups and downloads started afterwards.
 
 ### Playlists
 
@@ -145,12 +145,13 @@ A channel's main page lists its tabs (*Videos*, *Shorts*, …) without links, so
 
 `run_ytdlp`:
 
-1. Creates the destination folder. If the selector merges two streams (`+`), checks that ffmpeg runs, and fails with a pointer to *Install required tools* if not.
+1. Creates the destination folder. If the selector merges two streams (`+`) or audio is converted, checks that ffmpeg runs, and fails with a pointer to *Install required tools* if not.
 2. Runs yt-dlp with:
    - `-f <selector> -N <fragments> --no-playlist`
    - `-r <limit>` when a speed limit is set
    - `--ffmpeg-location` when ffmpeg is a full path
    - `--merge-output-format <type> --remux-video <type>` when a video file type is chosen (not for *Audio only*)
+   - `-x --audio-format <type> --audio-quality 0` for *Audio only* when an audio file type is chosen; yt-dlp copies the stream instead when it's already that type
    - the user's extra arguments first, so Syphr's own flags win where they clash
    - a progress template that prints `downloaded total` per line, and `--print after_move:filepath` for the final path
    - output into the staging folder `<data folder>/partial/<download id>/` as `<typed name or title>.<ext>`

@@ -610,26 +610,33 @@ mod tests {
 
     #[test]
     fn merged_formats_need_ffmpeg() {
-        let mut job = Job::default();
-        job.start(Request {
-            id: u64::MAX,
-            url: "https://www.youtube.com/watch?v=x".into(),
-            folder: std::env::temp_dir(),
-            selector: Some("bv*+ba/b".into()),
-            file_name: None,
-            ytdlp_bin: "yt-dlp".into(),
-            ffmpeg_bin: "no-such-ffmpeg".into(),
-            limit_bps: 0,
-            fragments: 8,
-            access: Access::default(),
-        });
-        let result = loop {
-            std::thread::sleep(Duration::from_millis(20));
-            if let Some(result) = job.take_result() {
-                break result;
+        let run = |selector: &str| {
+            let mut job = Job::default();
+            job.start(Request {
+                id: u64::MAX,
+                url: "https://www.youtube.com/watch?v=x".into(),
+                folder: std::env::temp_dir(),
+                selector: Some(selector.into()),
+                file_name: None,
+                ytdlp_bin: "yt-dlp".into(),
+                ffmpeg_bin: "no-such-ffmpeg".into(),
+                limit_bps: 0,
+                fragments: 8,
+                access: Access::default(),
+            });
+            loop {
+                std::thread::sleep(Duration::from_millis(20));
+                if let Some(result) = job.take_result() {
+                    break result.unwrap_err();
+                }
             }
         };
-        assert!(result.unwrap_err().starts_with("ffmpeg is required"));
+        assert!(run("bv*+ba/b").starts_with("ffmpeg is required to join"));
+        // Global, but no other test runs an audio-only download.
+        ytdlp::set_options(ytdlp::Options { audio: "mp3".into(), ..Default::default() });
+        let converting = run("ba[ext=m4a]/ba");
+        ytdlp::set_options(Default::default());
+        assert!(converting.starts_with("ffmpeg is required to convert"), "{converting}");
     }
 }
 
